@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = 'django-insecure-gx0b0ta$xvd^7p@w&ya+l*c)d((5-ib*mb+((*r)u_txi(qrd4'
 
-GEMINI_API_KEY = 'AIzaSyDzHIKbB34f5i67RS_p5q-lAzuiOzhVVlU'
+GEMINI_API_KEY = 'AIzaSyAtxquL7RT6iJy2zGqMG4fOsSjPdtOC1pc'
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 

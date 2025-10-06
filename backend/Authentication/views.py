@@ -217,113 +217,6 @@ def get_profile_view(request):
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
-# @api_view(["POST"])
-# @permission_classes([IsAuthenticated])
-# @parser_classes([MultiPartParser, FormParser])
-# def extract_ingredients_api(request):
-#     """API to extract ingredients from an uploaded image and save results to the database."""
-    
-#     if 'image' not in request.FILES:
-#         return JsonResponse({'success': False, 'error': 'No image file provided'}, status=400)
-    
-#     try:
-#         image_file = request.FILES['image']
-        
-#         # Save initial OCR entry
-#         ocr_result = OCRResult.objects.create(image=image_file, extracted_data={})
-        
-#         # Extractor instance
-#         extractor = IngredientExtractor()
-        
-#         # Extract text and ingredients
-#         image_path = ocr_result.image.path
-#         ingredients_list = extractor.extract_text(image_path)
-        
-#         result = {
-#             "success": True,
-#             "ingredients": ingredients_list
-#         }
-
-#         # Store the extracted data
-#         ocr_result.extracted_data = result["ingredients"]
-#         ocr_result.save()
-        
-#         return JsonResponse(result)
-    
-#     except Exception as e:
-#         return JsonResponse({'success': False, 'error': str(e)}, status=500)
-    
-# from django.http import JsonResponse
-# from rest_framework.decorators import api_view, permission_classes, parser_classes
-# from rest_framework.permissions import IsAuthenticated
-# from rest_framework.parsers import MultiPartParser, FormParser
-# from .models import NutritionResult
-# from django.conf import settings
-# import os
-
-# from models.nutrition_fact_ocr import FoodLabelOCR  
-# @api_view(["POST"])
-# @permission_classes([IsAuthenticated])
-# @parser_classes([MultiPartParser, FormParser])
-# def extract_nutrition_api(request):
-#     """API view to extract nutrition details from an uploaded food label image"""
-
-#     if 'image' not in request.FILES:
-#         return JsonResponse({'success': False, 'error': 'No image file provided'}, status=400)
-
-#     try:
-#         # Get the uploaded image
-#         image_file = request.FILES['image']
-        
-#         # Save image inside MEDIA_ROOT
-#         media_path = os.path.join(settings.MEDIA_ROOT, "uploads")
-#         os.makedirs(media_path, exist_ok=True)  # Ensure directory exists
-        
-#         image_path = os.path.join(media_path, image_file.name)
-
-#         # Save file properly
-#         with open(image_path, 'wb') as f:
-#             for chunk in image_file.chunks():
-#                 f.write(chunk)
-
-#         # Initialize the OCR processor
-#         ocr_processor = FoodLabelOCR(use_gpu=False)
-
-#         # Process the image
-#         nutrition_result, extracted_text = ocr_processor.process_image(image_path, save_to_db=True)
-
-#         # Delete image after processing
-#         if os.path.exists(image_path):
-#             os.remove(image_path)
-
-#         # If processing failed
-#         if not nutrition_result:
-#             return JsonResponse({'success': False, 'error': 'Failed to extract nutrition information'}, status=500)
-
-#         nutrition_data = {
-#             "id": nutrition_result.id,
-#             "image_name": nutrition_result.image_name,
-#             "processed_at": nutrition_result.processed_at.strftime('%Y-%m-%d %H:%M:%S'),
-#             "calories": nutrition_result.calories,
-#             "protein": nutrition_result.protein,
-#             "fats": nutrition_result.fats,
-#             "carbohydrates": nutrition_result.carbohydrates,
-#             "sugar": nutrition_result.sugar,
-#             "sodium": nutrition_result.sodium,
-#             "fiber": nutrition_result.fiber,
-#             "serving_size": nutrition_result.serving_size,
-#             "serving_size_unit": nutrition_result.serving_size_unit,
-#         }
-
-#         return JsonResponse({
-#             'success': True,
-#             'nutrition_info': nutrition_data
-#         })
-
-#     except Exception as e:
-#         error_msg = f"API error: {str(e)}"
-#         return JsonResponse({'success': False, 'error': error_msg}, status=500)
-
 import json
 import google.generativeai as genai
 from django.conf import settings
@@ -418,230 +311,234 @@ from models.nutrition_fact_ocr import FoodLabelOCR
 @permission_classes([IsAuthenticated])
 @parser_classes([MultiPartParser, FormParser])
 def result_api(request):
-    """
-    API that processes ingredients and nutrition data directly from images
-    through ML models and saves results to history.
-    """
+    print("✅ [START] result_api called")
+
     try:
         if 'ingredients_image' not in request.FILES or 'nutrition_image' not in request.FILES:
+            print("❌ Missing one or both images in request.FILES")
             return JsonResponse({
                 'success': False,
                 'error': 'Both ingredients_image and nutrition_image are required'
             }, status=400)
 
-        # Extract ingredients using OCR
+        # === INGREDIENTS OCR ===
+        print("🧾 Starting ingredients extraction...")
         try:
             ingredients_image = request.FILES['ingredients_image']
             ocr_result = OCRResult.objects.create(image=ingredients_image, extracted_data={})
-            
+            print(f"✅ OCRResult created with ID={ocr_result.id}, image={ocr_result.image}")
+
             extractor = IngredientExtractor()
-            logger.info(f"Processing ingredients image at path: {ocr_result.image.path}")
-            
+            print(f"🧠 IngredientExtractor initialized")
+
+            print(f"📷 Extracting ingredients from {ocr_result.image.path}")
             ingredients_list = extractor.extract_text(ocr_result.image.path)
-            logger.info(f"Extracted ingredients: {ingredients_list}")
-            
-            # Use a default value if extraction fails
+            print(f"✅ Extracted ingredients: {ingredients_list}")
+
             if not ingredients_list:
-                logger.warning("Ingredients extraction returned empty list. Using default value.")
+                print("⚠️ Ingredients extraction returned empty, using default value.")
                 ingredients_list = ["No ingredients detected"]
-                
-            # Save extracted data to OCR result
+
             ocr_result.extracted_data = ingredients_list
             ocr_result.save()
-            
+            print("✅ OCRResult updated with extracted_data")
+
         except Exception as e:
-            logger.error(f"Ingredients extraction error details: {str(e)}", exc_info=True)
+            print(f"❌ Ingredients extraction error: {str(e)}")
             return JsonResponse({
                 'success': False,
                 'error': f'Ingredients extraction error: {str(e)}'
             }, status=500)
 
-        # Extract nutrition using OCR
+        # === NUTRITION OCR ===
+        print("🍎 Starting nutrition extraction...")
         try:
             nutrition_image = request.FILES['nutrition_image']
             media_path = os.path.join(settings.MEDIA_ROOT, "uploads")
             os.makedirs(media_path, exist_ok=True)
-            
+            print(f"📂 Created media path: {media_path}")
+
             nutrition_path = os.path.join(media_path, nutrition_image.name)
             with open(nutrition_path, 'wb') as f:
                 for chunk in nutrition_image.chunks():
                     f.write(chunk)
+            print(f"✅ Saved nutrition image to {nutrition_path}")
 
-            ocr_processor = FoodLabelOCR(use_gpu=False)
+            print("🧠 Initializing FoodLabelOCR...")
+            ocr_processor = FoodLabelOCR()
+            print("📷 Running process_image()...")
             nutrition_result, _ = ocr_processor.process_image(nutrition_path, save_to_db=True)
-            
+            print(f"✅ Nutrition OCR result: {nutrition_result}")
+
             if os.path.exists(nutrition_path):
                 os.remove(nutrition_path)
+                print("🗑️ Temporary nutrition image deleted")
 
             if not nutrition_result:
+                print("❌ No nutrition result returned!")
                 return JsonResponse({
                     'success': False,
                     'error': 'Failed to extract nutrition information'
                 }, status=500)
         except Exception as e:
+            print(f"❌ Nutrition extraction error: {str(e)}")
             return JsonResponse({
                 'success': False,
                 'error': f'Nutrition extraction error: {str(e)}'
             }, status=500)
 
-        # Load ML models
+        # === LOAD ML MODELS ===
+        print("🧩 Loading ML models...")
         try:
-            BASE_PATH = r"C:\Users\Chira\OneDrive\Desktop\backend\backend\ml_models"
+            BASE_PATH = r"/Users/rohit/Desktop/Nutridex/backend/ml_models"
+            print(f"📂 BASE_PATH={BASE_PATH}")
             vectorizer = load_pickle_file(os.path.join(BASE_PATH, 'tfidf_vectorizer.pkl'))
-            ingredients_model = load_pickle_file(os.path.join(BASE_PATH, 'random_forest_model.pkl'))
-            nutrition_model = load_pickle_file(os.path.join(BASE_PATH, 'chirag_patil.pkl'))
+            print("✅ tfidf_vectorizer.pkl loaded")
+            ingredients_model = load_pickle_file(os.path.join(BASE_PATH, 'ingridient_svr_model_from_gridsearch.pkl'))
+            print("✅ ingridient_svr_model_from_gridsearch.pkl loaded")
+            nutrition_model = load_pickle_file(os.path.join(BASE_PATH, 'Nutrition_facts_model.pkl'))
+            print("✅ Nutrition_facts_model.pkl loaded")
         except Exception as e:
+            print(f"❌ Model loading error: {str(e)}")
             return JsonResponse({
                 'success': False,
                 'error': f'Model loading error: {str(e)}\nAvailable files: {os.listdir(BASE_PATH)}'
             }, status=500)
 
-        # Process ingredients
+        # === INGREDIENTS PROCESSING ===
+        print("⚙️ Processing ingredients...")
         try:
-            # Convert ingredients list to a single string
-            ingredients_text = " ".join(str(ingredient) for ingredient in ingredients_list) if ingredients_list else ""
-            logger.info(f"Processing ingredients: {ingredients_text[:100]}...")  # Log first 100 chars
-            
-            # Vectorize as a single string
+            ingredients_text = " ".join(str(ingredient) for ingredient in ingredients_list)
+            print(f"🧾 Ingredients text (truncated): {ingredients_text[:80]}...")
             ingredients_vector = vectorizer.transform([ingredients_text])
-            ingredients_score = (float(ingredients_model.predict(ingredients_vector)[0])*10)  # Multiply by 10
-            
-            logger.info(f"Ingredients score: {ingredients_score}")
+            print("✅ Vectorized ingredients")
+            ingredients_score = float(ingredients_model.predict(ingredients_vector)[0]) * 10
+            print(f"✅ Ingredients score = {ingredients_score}")
         except Exception as e:
+            print(f"❌ Ingredients processing error: {str(e)}")
             return JsonResponse({
                 'success': False,
                 'error': f'Ingredients processing error: {str(e)}'
             }, status=500)
 
-        # Process nutrition
+        # === NUTRITION PROCESSING ===
+        print("🥦 Processing nutrition...")
         try:
-            # Prepare nutrition features in the format expected by chirag_patil.pkl model
             nutrition_data = {
-                "Calories": float(nutrition_result.calories or 0),
-                "Protein (g)": float(nutrition_result.protein or 0),
-                "Fats (g)": float(nutrition_result.fats or 0),
-                "Carbohydrates (g)": float(nutrition_result.carbohydrates or 0),
-                "Sugars (g)": float(nutrition_result.sugar or 0),
-                "Sodium (mg)": float(nutrition_result.sodium or 0),
-                "Saturated Fat (g)": float(nutrition_result.saturated_fat_100g or 0),
-                "Trans Fat (g)": float(nutrition_result.trans_fat_100g or 0),
-                "Cholesterol (mg)": float(nutrition_result.cholesterol_100g or 0)
+                "Calories": float(nutrition_result["calories"] or 0),
+                "Protein (g)": float(nutrition_result["protein"] or 0),
+                "Fats (g)": float(nutrition_result["fats"] or 0),
+                "Carbohydrates (g)": float(nutrition_result["carbohydrates"] or 0),
+                "Sugars (g)": float(nutrition_result["sugar"] or 0),
+                "Sodium (mg)": float(nutrition_result["sodium"] or 0),
+                "Saturated Fat (g)": float(nutrition_result["saturated_fat_100g"] or 0),
+                "Trans Fat (g)": float(nutrition_result["trans_fat_100g"] or 0),
+                "Cholesterol (mg)": float(nutrition_result["cholesterol_100g"] or 0)
             }
-            
-            # Log the data being sent to model
-            logger.info(f"Nutrition data for model: {nutrition_data}")
-            
-            # Convert to DataFrame as expected by the model
+            print(f"📊 Nutrition data for model: {nutrition_data}")
             nutrition_df = pd.DataFrame([nutrition_data])
-            
-            # Make prediction
             prediction = nutrition_model.predict(nutrition_df)
-            
-            # Extract the nutrition score from the prediction
+            print(f"✅ Prediction raw output: {prediction}")
+
             if isinstance(prediction, np.ndarray) and prediction.size > 0:
-                if len(prediction[0]) > 1:  # If prediction contains [health_class, nutrition_score]
+                if len(prediction[0]) > 1:
                     health_class, nutrition_score = prediction[0]
                     nutrition_score = float(nutrition_score)
-                else:  # If prediction is just the score
+                else:
                     nutrition_score = float(prediction[0])
             else:
                 nutrition_score = 0.0
-                
-            logger.info(f"Nutrition score: {nutrition_score}")
-            
+            print(f"✅ Nutrition score = {nutrition_score}")
         except Exception as e:
-            logger.error(f"Exception type: {type(e).__name__}")
-            logger.error(f"Exception details: {str(e)}")
-            logger.error(f"Model type: {type(nutrition_model).__name__}")
+            print(f"❌ Nutrition processing error: {str(e)}")
             return JsonResponse({
                 'success': False,
                 'error': f'Nutrition processing error: {str(e)}'
             }, status=500)
 
-        # Calculate total score
-        total_score = ingredients_score + nutrition_score / 2  # Adjust weight as needed
-        
-        # Prepare data structures for storage
-        nutrition_data = {
-            "calories": nutrition_result.calories,
-            "protein": nutrition_result.protein,
-            "fats": nutrition_result.fats,
-            "carbohydrates": nutrition_result.carbohydrates,
-            "sugar": nutrition_result.sugar,
-            "sodium": nutrition_result.sodium,
-            "saturated_fat": nutrition_result.saturated_fat_100g,
-            "trans_fat": nutrition_result.trans_fat_100g,
-            "cholesterol": nutrition_result.cholesterol_100g,
-        }
-        
-        ingredients_data = {
-            "raw_data": ingredients_list
-        }
+        # === FINAL CALCULATIONS ===
+        total_score = ingredients_score + nutrition_score / 2
+        print(f"🏁 Total score = {total_score}")
 
-        # Save to history with all structured data
+        # === SAVE TO HISTORY ===
+        print("💾 Saving results to history...")
         try:
+            nutrition_data_for_db = {
+                "calories": nutrition_result["calories"],
+                "protein": nutrition_result["protein"],
+                "fats": nutrition_result["fats"],
+                "carbohydrates": nutrition_result["carbohydrates"],
+                "sugar": nutrition_result["sugar"],
+                "sodium": nutrition_result["sodium"],
+                "saturated_fat": nutrition_result["saturated_fat_100g"],
+                "trans_fat": nutrition_result["trans_fat_100g"],
+                "cholesterol": nutrition_result["cholesterol_100g"],
+            }
+            ingredients_data = {"raw_data": ingredients_list}
+
             history = History.objects.create(
                 user=request.user,
                 ingredients_result=ingredients_score,
                 nutrition_result=nutrition_score,
                 total_result=total_score,
-                nutrition_data=nutrition_data,
+                nutrition_data=nutrition_data_for_db,
                 ingredients_data=ingredients_data
             )
             history_id = history.id
+            print(f"✅ History record saved with ID={history_id}")
         except Exception as history_error:
-            logger.error(f"Failed to save to history: {str(history_error)}")
+            print(f"❌ Failed to save history: {str(history_error)}")
             history_id = None
 
-        # Format data for response
-        formatted_nutrition_data = {
-            "Calories": nutrition_result.calories,
-            "Protein (g)": nutrition_result.protein,
-            "Fats (g)": nutrition_result.fats,
-            "Carbohydrates (g)": nutrition_result.carbohydrates,
-            "Sugars (g)": nutrition_result.sugar,
-            "Sodium (mg)": nutrition_result.sodium,
-            "Saturated Fat (g)": nutrition_result.saturated_fat_100g,
-            "Trans Fat (g)": nutrition_result.trans_fat_100g,
-            "Cholesterol (mg)": nutrition_result.cholesterol_100g,
-        }
-        
+        # === ANALYSIS SUMMARY ===
+        print("🧮 Generating analysis summary...")
         try:
-        # Generate analysis summary
+            formatted_nutrition_data = {
+                "Calories": nutrition_result["calories"],
+                "Protein (g)": nutrition_result["protein"],
+                "Fats (g)": nutrition_result["fats"],
+                "Carbohydrates (g)": nutrition_result["carbohydrates"],
+                "Sugars (g)": nutrition_result["sugar"],
+                "Sodium (mg)": nutrition_result["sodium"],
+                "Saturated Fat (g)": nutrition_result["saturated_fat_100g"],
+                "Trans Fat (g)": nutrition_result["trans_fat_100g"],
+                "Cholesterol (mg)": nutrition_result["cholesterol_100g"],
+            }
             analysis_summary = generate_analysis_summary(
-            ingredients_list=ingredients_list,
-            nutrition_data=formatted_nutrition_data,
-            ingredients_score=ingredients_score,
-            nutrition_score=nutrition_score,
-            total_score=total_score
-        )   
-            # Update history object with summary
+                ingredients_list=ingredients_list,
+                nutrition_data=formatted_nutrition_data,
+                ingredients_score=ingredients_score,
+                nutrition_score=nutrition_score,
+                total_score=total_score
+            )
             if history_id:
                 history = History.objects.get(id=history_id)
                 history.analysis_summary = analysis_summary
                 history.save()
+            print("✅ Analysis summary generated and saved")
         except Exception as summary_error:
-            logger.error(f"Failed to generate or save analysis summary: {str(summary_error)}")
+            print(f"❌ Failed to generate or save summary: {str(summary_error)}")
             analysis_summary = f"This product received a score of {total_score:.1f}/10."
-        
-# Modify the return statement to include the summary
+
+        print("✅ [END] Returning final JSON response")
         return JsonResponse({
             'success': True,
             'history_id': history_id,
             'ingredients': {
                 'raw_data': ingredients_list,
-                'score': ingredients_score  # Add ingredients score
+                'score': ingredients_score
             },
             'nutrition': {
                 'data': formatted_nutrition_data,
-                'score': nutrition_score  # Add nutrition score
+                'score': nutrition_score
             },
             'total_score': total_score,
-        'analysis_summary': analysis_summary,  # Add this line
-        'timestamp': timezone.now().strftime('%Y-%m-%d %H:%M:%S')
+            'analysis_summary': analysis_summary,
+            'timestamp': timezone.now().strftime('%Y-%m-%d %H:%M:%S')
         })
 
     except Exception as e:
+        print(f"❌ [FATAL] Unexpected error: {str(e)}")
         return JsonResponse({
             'success': False,
             'error': f'Unexpected error: {str(e)}'
@@ -732,10 +629,10 @@ def manual_entry_api(request):
             ingredients_list = [ingredient.strip() for ingredient in ingredients_text.split(',')]
             
             # Load ML models
-            BASE_PATH = r"C:\Users\Chira\OneDrive\Desktop\backend\backend\ml_models"
+            BASE_PATH = r"/Users/rohit/Desktop/Nutridex/backend/ml_models"
             vectorizer = load_pickle_file(os.path.join(BASE_PATH, 'tfidf_vectorizer.pkl'))
-            ingredients_model = load_pickle_file(os.path.join(BASE_PATH, 'random_forest_model.pkl'))
-            nutrition_model = load_pickle_file(os.path.join(BASE_PATH, 'chirag_patil.pkl'))
+            ingredients_model = load_pickle_file(os.path.join(BASE_PATH, 'ingridient_svr_model_from_gridsearch.pkl'))
+            nutrition_model = load_pickle_file(os.path.join(BASE_PATH, 'Nutrition_facts_model.pkl'))
             
             # Vectorize ingredients text
             ingredients_vector = vectorizer.transform([ingredients_text])

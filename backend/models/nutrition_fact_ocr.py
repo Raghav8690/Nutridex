@@ -31,56 +31,60 @@ class FoodLabelOCR:
         'cholesterol_100g': r'(?:cholesterol|chol\.?)[\s:]*(\d+[\.,]?\d*)\s*(?:mg|milligrams?|g|$)',
     }
     
-    def __init__(self, use_gpu=False):
-        """Initialize the OCR service"""
-        try:
-            self.ocr = PaddleOCR(use_angle_cls=True, lang="en", use_gpu=use_gpu)
-            logger.info("PaddleOCR initialized successfully")
-        except Exception as e:
-            logger.error(f"Failed to initialize PaddleOCR: {str(e)}")
-            raise
-            
+    def __init__(self):
+        """Initialize the service (Gemini and SpaCy only)"""
         try:
             self.nlp = spacy.load("en_core_web_sm")
+            print("SpaCy model loaded successfully")
             logger.info("SpaCy model loaded successfully")
         except OSError as e:
+            print(f"SpaCy model not found: {str(e)}")
             logger.error(f"SpaCy model not found: {str(e)}")
             logger.error("Please install using: python -m spacy download en_core_web_sm")
             raise
-        
-        # Initialize Gemini AI
         try:
             genai.configure(api_key=settings.GEMINI_API_KEY)
             self.gemini_model = genai.GenerativeModel('gemini-2.0-flash')
+            print("Gemini AI initialized successfully")
             logger.info("Gemini AI initialized successfully")
         except Exception as e:
             logger.error(f"Failed to initialize Gemini AI: {str(e)}")
+            print(f"Failed to initialize Gemini AI: {str(e)}")
             self.gemini_model = None
     
     def preprocess_image(self, image):
         """Enhanced image preprocessing pipeline"""
         # Initial grayscale conversion
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        
+        print("1")
         # Noise reduction
         denoised = cv2.fastNlMeansDenoising(gray)
+        print("2")
         
         # Contrast enhancement
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+        print("3")
         enhanced = clahe.apply(denoised)
+        print("4")
         
         # Thresholding with multiple methods
         _, binary = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        print("5")
         adaptive = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
                                       cv2.THRESH_BINARY, 11, 2)
+        print("6")
         
         # Combine thresholding results
         combined = cv2.bitwise_and(binary, adaptive)
+        print("7")
         
         # Text enhancement
         kernel = np.ones((2,2), np.uint8)
+        print("8")
         dilated = cv2.dilate(combined, kernel, iterations=1)
+        print("9")
         cleaned = cv2.erode(dilated, kernel, iterations=1)
+        print("10")
         
         return cleaned
     
@@ -345,55 +349,43 @@ class FoodLabelOCR:
     
     def process_image(self, image_path, save_to_db=True):
         """
-        Process an image and extract nutritional information
-        
+        Process an image and extract nutritional information using Gemini or regex only.
         Args:
             image_path: Path to the image file
-            save_to_db: Whether to save results to database
-            
+            save_to_db: Whether to save results to the database
         Returns:
-            tuple: (nutrition_result_object or dict, extracted_text)
+            tuple: (nutrition_data_dict, extracted_text)
         """
         try:
+            print(f"[process_image] Reading image from: {image_path}")
             image = cv2.imread(image_path)
             if image is None:
+                print(f"[process_image] ERROR: Failed to read image from {image_path}")
                 logger.error(f"Failed to read image from {image_path}")
                 return None, "Failed to read image"
-                
-            # Get image dimensions
-            height, width = image.shape[:2]
-            
-            # Process full image and potentially cropped sections
-            results = []
-            
-            # Process full image
-            processed_full = self.preprocess_image(image)
-            full_result = self.ocr.ocr(processed_full)
-            if full_result:
-                results.extend([line[1][0] for line in full_result[0] if line])
-            
-            # Process bottom half (nutrition facts often at bottom)
-            bottom_half = image[height//2:, :]
-            processed_bottom = self.preprocess_image(bottom_half)
-            bottom_result = self.ocr.ocr(processed_bottom)
-            if bottom_result:
-                results.extend([line[1][0] for line in bottom_result[0] if line])
-            
-            # Combine and clean text
-            text = " ".join(results)
-            
-            # Try direct Gemini extraction first (with image)
-            nutrition_info = self.extract_nutrition_with_gemini(text, image_path)
-            
-            # Save to database if requested
+
+            # Use Gemini to extract nutrition info directly from image
+            print(f"[process_image] Extracting nutrition info with Gemini...")
+            nutrition_info = self.extract_nutrition_with_gemini("", image_path)
+            print(f"[process_image] Nutrition info: {nutrition_info}")
+
+            # For compatibility, set extracted_text to empty string
+            extracted_text = ""
+
             if save_to_db and nutrition_info:
-                return self.save_to_database(image_path, text, nutrition_info), text
-            
-            return nutrition_info, text
-                
+                print(f"[process_image] Saving results to database...")
+                db_result = self.save_to_database(image_path, extracted_text, nutrition_info)
+                print(f"[process_image] Saved to database: {db_result}")
+                return nutrition_info, extracted_text
+
+            print(f"[process_image] Returning nutrition info and text...")
+            return nutrition_info, extracted_text
+
         except Exception as e:
             error_msg = f"Error processing image: {str(e)}"
-            logger.error(error_msg)
+            print(f"[process_image] EXCEPTION: {error_msg}")
+            import traceback
+            logger.error(f"{error_msg}\n{traceback.format_exc()}")
             return None, error_msg
     
     def save_to_database(self, image_path, text, nutrition_info):
